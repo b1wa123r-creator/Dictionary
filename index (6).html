@@ -74,6 +74,7 @@ body{background:transparent}
 #words button i{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--pc);color:#0b0b0b;font:900 13px/1 sans-serif}
 #home #words button:has(small){display:block;width:100%;border-radius:18px!important}
 #words button:has(small) i{margin-right:8px;vertical-align:middle}
+#home #words button{padding:6px 18px!important}
 </style>
 </head>
 <body>
@@ -146,7 +147,7 @@ const tx=fn=>new Promise((ok,no)=>{if(!idb)return no(new Error('nodb'));const t=
 const put=w=>tx(s=>s.put(w)),remove=n=>tx(s=>s.delete(n));
 const write=(puts,dels=[])=>tx(s=>{puts.forEach(x=>s.put(x));dels.forEach(n=>s.delete(n))});
 const names=()=>Object.keys(words).sort((a,b)=>a.localeCompare(b));
-const page=id=>{['home','editor','view'].forEach(p=>$(p).hidden=p!==id);scrollTo(0,0)};
+const page=id=>{if(id!=='view')savePos();['home','editor','view'].forEach(p=>$(p).hidden=p!==id);scrollTo(0,0)};
 function mark(s,q){
   if(!q)return esc(s);
   const low=s.toLowerCase();let out='',i=0,j;
@@ -158,7 +159,7 @@ function item(n,i,q){
   const r=words[n],b=document.createElement('button'),k=q?r.text.toLowerCase().indexOf(q):-1;
   const t=PILL[[...n].reduce((a,x)=>(a*31+x.codePointAt(0))>>>0,7)%PILL.length];
   b.style.setProperty('--pc',t[0]);
-  b.innerHTML='<i>'+t[1]+'</i><span>'+mark(n,q)+'</span>'+(r.fav?' ⭐':'')+(k>-1?`<small>…${mark(r.text.slice(Math.max(0,k-30),k+q.length+50).replace(/\s+/g,' '),q)}…</small>`:'');
+  b.innerHTML='<span>'+mark(n,q)+'</span>'+(r.fav?' ⭐':'')+(k>-1?`<small>…${mark(r.text.slice(Math.max(0,k-30),k+q.length+50).replace(/\s+/g,' '),q)}…</small>`:'');
   b.onclick=()=>view(n,q);return b;
 }
 function group(title,arr,q){
@@ -192,7 +193,25 @@ function hilite(q){
   while(w.nextNode())nodes.push(w.currentNode);
   for(const t of nodes)if(t.data.toLowerCase().includes(q)){const x=document.createElement('span');x.innerHTML=mark(t.data,q);t.replaceWith(x)}
 }
+let posTimer;
+const blocks=()=>$('book').querySelectorAll('h2,h3,p,.ex,.note,.t');
+function savePos(){
+  if($('view').hidden||!words[cur])return;
+  const els=[...blocks()],i=els.findIndex(x=>x.getBoundingClientRect().bottom>0);
+  words[cur].pos={i,off:i<0?0:els[i].getBoundingClientRect().top,y:scrollY,c:[...$('book').querySelectorAll('section.closed')].map(x=>x.id)};
+  put(words[cur]).catch(()=>{});
+}
+function restorePos(p){
+  for(const id of p.c){const x=$(id);if(x)x.classList.add('closed')}
+  if(!$('book').querySelector('section:not(.closed)'))$('fold').textContent='⬇️';
+  if(p.y<5)return;
+  const el=blocks()[p.i];
+  scrollTo(0,el?el.getBoundingClientRect().top+scrollY-p.off:p.y);
+}
+addEventListener('scroll',()=>{clearTimeout(posTimer);posTimer=setTimeout(savePos,250)},{passive:true});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)savePos()});
 function view(n,q=''){
+  savePos();
   cur=n;const r=words[n];r.viewed=Date.now();put(r).catch(()=>{});
   $('book').innerHTML=build(r.text);
   for(const t of $('book').querySelectorAll('table')){
@@ -204,8 +223,8 @@ function view(n,q=''){
   const all=names(),i=all.indexOf(n);
   [['prev',all[i-1]],['next',all[i+1]]].forEach(([id,w])=>{$(id).disabled=!w;$(id).onclick=()=>view(w)});
   page('view');
-  const m=q&&$('book').querySelector('section mark');
-  if(m)m.scrollIntoView({block:'center'});
+  const m=q&&$('book').querySelector('section mark'),p=r.pos;
+  if(m&&(!p||!n.toLowerCase().includes(q)))m.scrollIntoView({block:'center'});else if(p)restorePos(p);
 }
 function edit(n){cur=n;dup=null;$('name').value=n||'';$('ta').value=n?words[n].text:'';$('msg').textContent='';page('editor')}
 $('book').onclick=e=>{
@@ -230,7 +249,7 @@ $('save').onclick=async()=>{
   const n=$('name').value.trim()||t.split('\n').map(x=>x.trim()).find(x=>/^[A-Za-z][A-Za-z' -]{0,24}$/.test(x));
   if(!t||!n){$('msg').textContent=t?'Enter the word':'Paste the explanation first';return}
   if(n!==cur&&words[n]&&dup!==n){dup=n;$('name').value=n;$('msg').textContent='Already saved. Tap Save again to replace it.';return}
-  const b=words[cur]||words[n]||{},r={name:n,text:t,added:b.added||Date.now(),viewed:b.viewed||0,fav:!!b.fav};
+  const b=words[cur]||words[n]||{},r={name:n,text:t,added:b.added||Date.now(),viewed:b.viewed||0,fav:!!b.fav,pos:b.pos};
   const old=cur&&cur!==n?cur:null;
   try{if(idb)await write([r],old?[old]:[])}catch(e){$('msg').textContent='Could not save';return}
   if(old)delete words[old];
